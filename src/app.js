@@ -19,7 +19,7 @@ app.use('/categorias', routesCategoria);
 
 //Llamar a la ruta de autenticación
 app.use('/auth', routesAuth);
-// debajo de app.use('/auth', ...) y ANTES del 404
+// debajo de app.use('/auth', ...) 
 app.use('/pedidos', routesPedido);
 //Ruta no encontrada (404)
 app.use((req, res) => {

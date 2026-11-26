@@ -7,7 +7,7 @@ async function crearCliente(nombre, email, passwordHash) {
          RETURNING id, nombre, email, rol`,
         [nombre, email, passwordHash]);
     return r.rows[0];
-}s
+}
 
 // Busca por email. Es la única consulta que trae el hash, porque el login
 // lo necesita para bcrypt.compare; el controlador nunca lo envía al cliente.
