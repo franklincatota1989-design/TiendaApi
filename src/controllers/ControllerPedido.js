@@ -17,7 +17,8 @@ async function crearPedido(req, res) {
     const { items } = req.body ?? {};
     if (!Array.isArray(items) || items.length === 0 || !items.every(itemValido)) {
         return res.status(400).json({
-            error: 'Envía items: [{ producto_id, cantidad }] con cantidades mayores a 0' });
+            error: 'Envía items: [{ producto_id, cantidad }] con cantidades mayores a 0'
+        });
     }
     try {
         // crearPedidoCompleto maneja BEGIN / COMMIT / ROLLBACK internamente
@@ -35,6 +36,17 @@ async function crearPedido(req, res) {
 async function listarMisPedido(req, res) {
     try {
         const pedidos = await Pedido.listarPedidosDeCliente(req.usuario.id);
+        res.status(200).json(pedidos);
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ error: 'Error interno del servidor' });
+    }
+}
+
+// GET /pedidos/admin/todos  ->  todos los pedidos (solo admin)
+async function listarTodos(req, res) {
+    try {
+        const pedidos = await Pedido.listarTodosPedidos();
         res.status(200).json(pedidos);
     } catch (error) {
         console.error(error);
@@ -157,11 +169,12 @@ async function cambiarEstado(req, res) {
 }
 
 module.exports = {
-     crearPedido,
-     listarMisPedido,
-      obtenerPedido,
-      generarQR,
-      verificarQR,
-      entregarPedido,
-      cambiarEstado
-     };
+    crearPedido,
+    listarMisPedido,
+    obtenerPedido,
+    listarTodos,
+    generarQR,
+    verificarQR,
+    entregarPedido,
+    cambiarEstado
+};

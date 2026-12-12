@@ -80,6 +80,17 @@ async function listarPedidosDeCliente(cliente_id) {
     return r.rows;
 }
 
+// Todos los pedidos con el nombre del cliente (para el panel admin)
+async function listarTodosPedidos() {
+    const r = await pool.query(
+        `SELECT p.id, p.cliente_id, c.nombre AS cliente, p.fecha, p.estado, p.total
+         FROM   pedidos p
+         LEFT JOIN clientes c ON c.id = p.cliente_id
+         ORDER  BY p.id DESC`
+    );
+    return r.rows;
+}
+
 // Un pedido: el id Y el dueño deben coincidir (evita IDOR)
 async function obtenerPedido(id, cliente_id) {
     const r = await pool.query(
@@ -111,6 +122,18 @@ async function entregarPorCodigo(codigo) {
         [codigo]);
     return r.rows[0];
 }
+
+// Actualizar el estado de un pedido (para el panel admin)
+async function cambiarEstado(id, estado) {
+    const r = await pool.query(
+        `UPDATE pedidos
+         SET    estado = $1
+         WHERE  id = $2
+         RETURNING id, cliente_id, fecha, estado, total`,
+        [estado, id]
+    );
+    return r.rows[0];
+}
  
 
 // Las líneas del pedido con el nombre del producto (JOIN)
@@ -129,8 +152,10 @@ async function obtenerDetalle(pedido_id) {
 module.exports = {
     crearPedidoCompleto,
     listarPedidosDeCliente,
+    listarTodosPedidos,
     obtenerPedido,
     obtenerDetalle,
     obtenerPorCodigo,
-    entregarPorCodigo
+    entregarPorCodigo,
+    cambiarEstado
 };

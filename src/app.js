@@ -1,6 +1,7 @@
 // 1. Llamar a Express
 const express = require('express');
 const path = require('path');
+const cors = require('cors'); // 1. Importar cors
 // 2. Llamar a las rutas de productos
 const productosRoutes = require('./routes/productos.routes.js');
 const routesCategoria = require('./routes/routesCategoria.js');
@@ -10,6 +11,7 @@ const routesPedido = require('./routes/routesPedido.js');
 
 // 3. Crear la aplicación y permitir leer JSON en el body
 const app = express();
+app.use(cors()); // 2. Habilitar CORS para todos los orígenes (o cors({ origin: 'http://localhost:4200' }))
 app.use(express.json());
 
 // 4. Rutas de productos
