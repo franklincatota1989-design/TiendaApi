@@ -5,6 +5,8 @@ const Categoria = require('../models/modelCategoria.js');
 const datosValidados = (d) => d.nombre && Number(d.precio) > 0 && Number(d.stock) >= 0 && idValido(d.categoria_id);
 // Validación de ID: debe ser un número entero mayor a 0
 const idValido = (id) => Number.isInteger(Number(id)) && Number(id) > 0;
+// La imagen es opcional; si viene, debe ser una URL http(s)
+const imagenValida = u => !u || /^https?:\/\/\S+$/i.test(u);
 
 async function listarProductos(req, res) {
   const productos = await producto.listarProductos();
@@ -24,29 +26,35 @@ async function obtenerProductoPorId(req, res) {
 }
 
 async function crearProducto(req, res) {
-  const { nombre, precio, stock, categoria_id } = req.body ?? {};
+  const { nombre, precio, stock, categoria_id, imagen_url } = req.body ?? {};
   if (!datosValidados({ nombre, precio, stock, categoria_id })) {
     return res.status(400).json({ error: 'Datos inválidos' });
+  }
+  if (!imagenValida(imagen_url)) {
+    return res.status(400).json({ error: 'URL de imagen inválida' });
   }
   // if (!Categoria.idCategoriaValido(categoria_id)) {
  //       return res.status(400).json({ error: 'La categoría no valida' });
   //}
-  res.status(201).json(await producto.crearProducto(nombre, precio, stock, categoria_id));
+  res.status(201).json(await producto.crearProducto(nombre, precio, stock, categoria_id, imagen_url ?? null));
 }
 
 async function actualizarProducto(req, res) {
   const { id } = req.params;
-  const { nombre, precio, stock, categoria_id } = req.body ?? {};
+  const { nombre, precio, stock, categoria_id, imagen_url } = req.body ?? {};
   if (!idValido(id)) {
     return res.status(400).json({ error: 'ID inválido' });
   }
   if (!datosValidados({ nombre, precio, stock, categoria_id })) {
     return res.status(400).json({ error: 'Datos inválidos' });
   }
+  if (!imagenValida(imagen_url)) {
+    return res.status(400).json({ error: 'URL de imagen inválida' });
+  }
   //if (!Categoria.idCategoriaValido(categoria_id)) {
   //  return res.status(400).json({ error: 'La categoría no valida' });
 //  }
-  const actualizado = await producto.actualizarProducto(id, nombre, precio, stock, categoria_id);
+  const actualizado = await producto.actualizarProducto(id, nombre, precio, stock, categoria_id, imagen_url ?? null);
   if (!actualizado) {
     return res.status(404).json({ error: 'Producto no encontrado' });
   }

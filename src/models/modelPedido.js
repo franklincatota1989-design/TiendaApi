@@ -19,27 +19,42 @@ async function crearPedidoCompleto(cliente_id, items) {
             [cliente_id]
         );
 
-        // 2. Una fila de detalle por cada ítem
-        //    El precio se copia desde la tabla productos en el mismo INSERT
+        // 2. Por cada ítem: restar el stock y crear la línea de detalle
         const detalle = [];
-        for (const it of items) {
-            const { rows } = await client.query(
-                `INSERT INTO detalle_pedido
-                     (pedido_id, producto_id, cantidad, precio_unitario, subtotal)
-                 SELECT $1::int, id, $3::int, precio, precio * $3::int
-                 FROM   productos
-                 WHERE  id = $2 AND activo = true
-                 RETURNING producto_id, cantidad, precio_unitario, subtotal`,
-                [pedido.id, it.producto_id, it.cantidad]
+        for (const { producto_id, cantidad } of items) {
+            // 2a. Resta el stock SOLO si alcanza (stock >= cantidad).
+            //     El UPDATE bloquea la fila: dos compras a la vez no pueden vender lo mismo.
+            const s = await client.query(
+                `UPDATE productos
+                 SET    stock = stock - $2::int
+                 WHERE  id = $1 AND activo = true AND stock >= $2::int
+                 RETURNING precio`,
+                [producto_id, cantidad]
             );
-            // Si el producto no existe o está inactivo, el INSERT no devuelve filas
-            if (!rows[0]) {
+
+            // 2b. Si no actualizó ninguna fila: no hay stock suficiente o el producto no está
+            if (!s.rows[0]) {
+                const p = await client.query(
+                    'SELECT nombre, stock FROM productos WHERE id = $1 AND activo = true',
+                    [producto_id]
+                );
                 throw Object.assign(
-                    new Error(`El producto ${it.producto_id} no existe o está inactivo`),
-                    { status: 400 }
+                    new Error(p.rows[0]
+                        ? `Stock insuficiente: "${p.rows[0].nombre}" tiene ${p.rows[0].stock} y pediste ${cantidad}`
+                        : `El producto ${producto_id} no existe o está inactivo`),
+                    { status: p.rows[0] ? 409 : 400 }   // 409: choca con el inventario actual
                 );
             }
-            detalle.push(rows[0]);
+
+            // 2c. La línea usa el precio leído de la tabla productos (nunca el del navegador)
+            const r = await client.query(
+                `INSERT INTO detalle_pedido
+                     (pedido_id, producto_id, cantidad, precio_unitario, subtotal)
+                 VALUES ($1, $2, $3::int, $4::numeric, $4::numeric * $3::int)
+                 RETURNING producto_id, cantidad, precio_unitario, subtotal`,
+                [pedido.id, producto_id, cantidad, s.rows[0].precio]
+            );
+            detalle.push(r.rows[0]);
         }
 
         // 3. Total = suma de subtotales (calculada en la base)
@@ -59,7 +74,7 @@ async function crearPedidoCompleto(cliente_id, items) {
         return { ...final, detalle };
 
     } catch (error) {
-        await client.query('ROLLBACK');
+        await client.query('ROLLBACK');   // si un producto falla, el stock de los otros vuelve solo
         throw error; // el controlador decide qué respuesta HTTP enviar
     } finally {
         client.release(); // siempre devuelve el cliente a la pool
@@ -123,18 +138,59 @@ async function entregarPorCodigo(codigo) {
     return r.rows[0];
 }
 
-// Actualizar el estado de un pedido (para el panel admin)
+// Actualizar el estado de un pedido (panel admin).
+// Si pasa a "cancelado", devuelve al inventario lo que se había restado, en la MISMA transacción.
 async function cambiarEstado(id, estado) {
-    const r = await pool.query(
-        `UPDATE pedidos
-         SET    estado = $1
-         WHERE  id = $2
-         RETURNING id, cliente_id, fecha, estado, total`,
-        [estado, id]
-    );
-    return r.rows[0];
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+
+        // 1. Leer el estado actual y bloquear el pedido (FOR UPDATE):
+        //    si dos admins cancelan a la vez, el segundo espera y no devuelve el stock dos veces
+        const { rows: [actual] } = await client.query(
+            'SELECT estado FROM pedidos WHERE id = $1 FOR UPDATE', [id]);
+        if (!actual) {
+            await client.query('ROLLBACK');
+            return undefined;                       // el controlador responde 404
+        }
+
+        // 2. Reglas: un cancelado no se reactiva (su stock ya volvió) y un entregado no se cancela
+        if (actual.estado === 'cancelado' && estado !== 'cancelado') {
+            throw Object.assign(new Error('Un pedido cancelado no se puede reactivar'), { status: 409 });
+        }
+        if (actual.estado === 'entregado' && estado === 'cancelado') {
+            throw Object.assign(new Error('Un pedido entregado no se puede cancelar'), { status: 409 });
+        }
+
+        // 3. Al cancelar: sumar de vuelta la cantidad de cada línea del detalle
+        if (estado === 'cancelado' && actual.estado !== 'cancelado') {
+            await client.query(
+                `UPDATE productos p
+                 SET    stock = p.stock + d.cantidad
+                 FROM   detalle_pedido d
+                 WHERE  d.pedido_id = $1 AND d.producto_id = p.id`,
+                [id]
+            );
+        }
+
+        // 4. Guardar el nuevo estado
+        const { rows: [pedido] } = await client.query(
+            `UPDATE pedidos
+             SET    estado = $1
+             WHERE  id = $2
+             RETURNING id, cliente_id, fecha, estado, total`,
+            [estado, id]
+        );
+
+        await client.query('COMMIT');
+        return pedido;
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
+    }
 }
- 
 
 // Las líneas del pedido con el nombre del producto (JOIN)
 async function obtenerDetalle(pedido_id) {

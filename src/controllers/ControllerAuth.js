@@ -49,7 +49,7 @@ async function login(req, res) {
             { expiresIn: process.env.JWT_EXPIRES || '1h' });
         res.status(200).json({
             token,
-            cliente: { id: cliente.id, nombre: cliente.nombre, rol: cliente.rol }
+            cliente: { id: cliente.id, nombre: cliente.nombre, email: cliente.email, rol: cliente.rol }
         });
     } catch (error) {
         console.error(error);

@@ -26,9 +26,9 @@ async function crearPedido(req, res) {
         res.status(201).json(resultado);
     } catch (error) {
         console.error(error);
-        // El modelo adjunta status: 400 cuando el producto no existe/está inactivo
+        // El modelo adjunta status 400 (producto no existe) o 409 (stock insuficiente)
         const status = error.status ?? 500;
-        const mensaje = status === 400 ? error.message : 'Error interno del servidor';
+        const mensaje = status < 500 ? error.message : 'Error interno del servidor';
         res.status(status).json({ error: mensaje });
     }
 }
@@ -163,6 +163,10 @@ async function cambiarEstado(req, res) {
         }
         res.status(200).json(pedido);
     } catch (error) {
+        // 409: cancelar un entregado o reactivar un cancelado
+        if (error.status === 409) {
+            return res.status(409).json({ error: error.message });
+        }
         console.error(error);
         res.status(500).json({ error: 'Error interno del servidor' });
     }
